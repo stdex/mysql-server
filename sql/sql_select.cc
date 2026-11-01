@@ -5371,6 +5371,23 @@ bool test_if_cheaper_ordering(
           }
         }
         /*
+          The fanout above only accounts for tables joined after this one.
+          The attached conditions on this table itself are not reflected in
+          select_limit unless they could be bounded by range analysis
+          (table->quick_condition_rows). If they could not, the optimizer
+          has no selectivity estimate for them and assumes that the first
+          rows read satisfy the LIMIT. This is overly optimistic: in the
+          worst case the whole index has to be read, each entry requiring
+          a row lookup and evaluation of the attached conditions. Be
+          pessimistic about the number of rows to read in this case.
+        */
+        const bool unknown_row_filter =
+            has_limit && !group && !is_covering &&
+            !table->force_index_order && tab != nullptr &&
+            tab->condition() != nullptr && select_limit < table_records &&
+            table->quick_condition_rows >= table_records;
+        if (unknown_row_filter) select_limit = table_records;
+        /*
           We assume that each of the tested indexes is not correlated
           with ref_key. Thus, to select first N records we have to scan
           N/selectivity(ref_key) index entries.
@@ -5402,10 +5419,16 @@ bool test_if_cheaper_ordering(
           index entry.
         */
         const Cost_estimate table_scan_time = table->file->table_scan_cost();
-        const double index_scan_time =
+        double index_scan_time =
             select_limit / rec_per_key *
             min<double>(table->file->page_read_cost(nr, rec_per_key),
                         table_scan_time.total_cost());
+        // Charge the CPU cost of evaluating the attached conditions for the
+        // rows that are read and rejected, unless this is already covered by
+        // the IO cost of a covering index scan.
+        if (unknown_row_filter && !is_covering)
+          index_scan_time +=
+              thd->cost_model()->row_evaluate_cost((double)select_limit);
 
         trace_idx.add("select_limit", (ulonglong)select_limit)
             .add("index_scan_cost", index_scan_time);

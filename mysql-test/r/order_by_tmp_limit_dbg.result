@@ -1,0 +1,41 @@
+CREATE TABLE t1 (
+c1 INT NOT NULL PRIMARY KEY,
+c2 INT NOT NULL,
+c3 VARCHAR(64) NOT NULL,
+c4 VARCHAR(64) NOT NULL,
+KEY i1 (c2),
+KEY i2 (c2, c1)
+) ENGINE=InnoDB;
+INSERT INTO t1 SELECT seq, seq % 10,
+IF(seq = 57, 'v1', 'x'), IF(seq = 57, 'v2', 'x')
+FROM (WITH RECURSIVE gen(seq) AS (SELECT 1 UNION ALL SELECT seq+1 FROM gen WHERE seq < 124) SELECT seq FROM gen) g;
+ANALYZE TABLE t1;
+Table	Op	Msg_type	Msg_text
+test.t1	analyze	status	OK
+CREATE TEMPORARY TABLE t2 LIKE t1;
+INSERT INTO t2 SELECT * FROM t1;
+# TEMP table:
+EXPLAIN FORMAT=TRADITIONAL SELECT c1 FROM t2
+WHERE (FIND_IN_SET('v1', c3) > 0 OR c3 = 'y')
+AND (FIND_IN_SET('v2', c4) > 0 OR c4 = 'y')
+ORDER BY c2 DESC, c1 DESC LIMIT 1;
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	SIMPLE	t2	NULL	ALL	NULL	NULL	NULL	NULL	124	100.00	Using where; Using filesort
+Warnings:
+Note	1003	/* select#1 */ select `test`.`t2`.`c1` AS `c1` from `test`.`t2` where (((find_in_set('v1',`test`.`t2`.`c3`) > 0) or (`test`.`t2`.`c3` = 'y')) and ((find_in_set('v2',`test`.`t2`.`c4`) > 0) or (`test`.`t2`.`c4` = 'y'))) order by `test`.`t2`.`c2` desc,`test`.`t2`.`c1` desc limit 1
+# REGULAR table:
+EXPLAIN FORMAT=TRADITIONAL SELECT c1 FROM t1
+WHERE (FIND_IN_SET('v1', c3) > 0 OR c3 = 'y')
+AND (FIND_IN_SET('v2', c4) > 0 OR c4 = 'y')
+ORDER BY c2 DESC, c1 DESC LIMIT 1;
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	SIMPLE	t1	NULL	ALL	NULL	NULL	NULL	NULL	124	100.00	Using where; Using filesort
+Warnings:
+Note	1003	/* select#1 */ select `test`.`t1`.`c1` AS `c1` from `test`.`t1` where (((find_in_set('v1',`test`.`t1`.`c3`) > 0) or (`test`.`t1`.`c3` = 'y')) and ((find_in_set('v2',`test`.`t1`.`c4`) > 0) or (`test`.`t1`.`c4` = 'y'))) order by `test`.`t1`.`c2` desc,`test`.`t1`.`c1` desc limit 1
+SELECT c1 FROM t2
+WHERE (FIND_IN_SET('v1', c3) > 0 OR c3 = 'y')
+AND (FIND_IN_SET('v2', c4) > 0 OR c4 = 'y')
+ORDER BY c2 DESC, c1 DESC LIMIT 1;
+c1
+57
+DROP TABLE t1;

@@ -1,0 +1,31 @@
+--source include/have_debug.inc
+--source include/not_valgrind.inc
+CREATE TABLE t1 (
+  c1 INT NOT NULL PRIMARY KEY,
+  c2 INT NOT NULL,
+  c3 VARCHAR(64) NOT NULL,
+  c4 VARCHAR(64) NOT NULL,
+  KEY i1 (c2),
+  KEY i2 (c2, c1)
+) ENGINE=InnoDB;
+INSERT INTO t1 SELECT seq, seq % 10,
+  IF(seq = 57, 'v1', 'x'), IF(seq = 57, 'v2', 'x')
+FROM (WITH RECURSIVE gen(seq) AS (SELECT 1 UNION ALL SELECT seq+1 FROM gen WHERE seq < 124) SELECT seq FROM gen) g;
+ANALYZE TABLE t1;
+CREATE TEMPORARY TABLE t2 LIKE t1;
+INSERT INTO t2 SELECT * FROM t1;
+--echo # TEMP table:
+EXPLAIN FORMAT=TRADITIONAL SELECT c1 FROM t2
+WHERE (FIND_IN_SET('v1', c3) > 0 OR c3 = 'y')
+  AND (FIND_IN_SET('v2', c4) > 0 OR c4 = 'y')
+ORDER BY c2 DESC, c1 DESC LIMIT 1;
+--echo # REGULAR table:
+EXPLAIN FORMAT=TRADITIONAL SELECT c1 FROM t1
+WHERE (FIND_IN_SET('v1', c3) > 0 OR c3 = 'y')
+  AND (FIND_IN_SET('v2', c4) > 0 OR c4 = 'y')
+ORDER BY c2 DESC, c1 DESC LIMIT 1;
+SELECT c1 FROM t2
+WHERE (FIND_IN_SET('v1', c3) > 0 OR c3 = 'y')
+  AND (FIND_IN_SET('v2', c4) > 0 OR c4 = 'y')
+ORDER BY c2 DESC, c1 DESC LIMIT 1;
+DROP TABLE t1;
